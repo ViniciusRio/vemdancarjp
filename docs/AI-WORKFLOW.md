@@ -72,11 +72,12 @@ Roda depois do handoff, **no mesmo commit que o Codex revisa**, e pode correr em
 
   | Superfície | Como validar | Ambiente |
   |---|---|---|
-  | Frontend (agenda pública, telas) | Navegador, executando o cenário como o usuário | `npm run dev` (Vite, local) |
-  | Backend (`backend/`) | Chamadas HTTP aos endpoints, conferindo status, corpo e efeitos no banco | `docker compose up` ou `./backend/gradlew bootRun` com o Postgres local |
+  | Frontend (agenda pública, telas) | Navegador, executando o cenário como o usuário | `npm run dev` (Vite, local), com a configuração de QA abaixo |
+  | Backend (`backend/`) | Chamadas HTTP aos endpoints, conferindo status, corpo e efeitos no banco | Postgres local com `docker compose up` (só o banco, porta 5433) **e** o backend com `./backend/gradlew bootRun` (porta 8080) |
   | Fluxo que atravessa camadas | Ponta a ponta: ação na tela, chamada à API e resultado persistido | Frontend e backend locais juntos |
 
-- **Dados e ambiente:** só dados de teste, em ambiente local ou preview de teste. Nunca produção (GitHub Pages) nem o Supabase de produção. Login real com Google OIDC ou com o Supabase só se houver conta de teste; sem ela, o cenário fica **não testado**, com o motivo.
+- **Configuração do frontend na worktree de QA:** a worktree não herda as variáveis locais, que ficam fora do Git. Configure nela `VITE_AGENDA_SOURCE=api` e `VITE_API_URL=http://localhost:8080`, com as variáveis do Supabase vazias. Sem `VITE_AGENDA_SOURCE=api`, a agenda lê o Supabase. Não reaproveite a configuração de produção.
+- **Dados e ambiente:** só dados de teste, em ambiente local ou preview de teste. Nunca produção (GitHub Pages) nem o Supabase de produção. Login real com Google OIDC ou com o Supabase só se houver conta e projeto de teste; sem eles, o cenário fica **não testado**, com o motivo.
 - **Resultado:** o AGY devolve um resumo pronto para colar no PR, e quem disparou cola como comentário:
 
   ```markdown
@@ -88,8 +89,9 @@ Roda depois do handoff, **no mesmo commit que o Codex revisa**, e pode correr em
   |---|---|---|---|---|
   ```
 
-  Estado é **passou**, **falhou** ou **não testado**. "Não testado" sempre leva o motivo (falta de ambiente, de acesso ou de conta de teste). Evidência, quando houver: resposta HTTP, trecho de log, screenshot.
-- **Falha:** cenário que falhou conta como **bloqueante** e volta para o implementador. Depois da correção, o AGY repete os cenários afetados **no novo commit**, junto com a rodada seguinte do Codex. Vale o mesmo limite de 2 rodadas.
+  Estado é **passou**, **falhou** ou **não testado**. "Não testado" sempre leva o motivo (falta de ambiente, de acesso ou de conta de teste). Evidência, quando houver: resposta HTTP, trecho de log, screenshot. Antes de colar no PR, remova tokens, cookies, credenciais e dados pessoais.
+- **Falha:** cenário que falhou conta como **bloqueante** e volta para o implementador. Depois da correção, o AGY repete os cenários afetados **no novo commit**, junto com a rodada seguinte do Codex. Vale o mesmo limite de 2 rodadas; se ainda houver falha, Vinícius decide.
+- **Antes do merge:** o último resumo do QA lista todos os cenários e o commit em que cada um foi validado. Os cenários repetidos usam o mesmo commit da última revisão do Codex. Um cenário validado num commit anterior só vale se a correção não tocou a superfície dele.
 
 ### 5. Aprovar
 
@@ -102,7 +104,7 @@ Roda depois do handoff, **no mesmo commit que o Codex revisa**, e pode correr em
 - Com **10% de cota restante**, o Claude Code para num ponto limpo: commit WIP e handoff.
 - O **AGY assume a implementação** a partir do handoff e do `git diff`, com as mesmas regras do implementador: branch própria, checagens, `STATUS.md` e handoff no PR.
 - O **Codex continua revisando** normalmente, em modo somente leitura.
-- O AGY não faz o QA de aceite do próprio trabalho. PRs desse período recebem o label **`sem-qa-independente`**; quando o Claude Code voltar, ele executa os cenários de aceite no formato da etapa 4b. Nada desse período vai para a `main` antes disso.
+- O AGY não faz o QA de aceite do próprio trabalho. PRs desse período recebem o label **`sem-qa-independente`**; quando o Claude Code voltar, ele executa os cenários de aceite no formato da etapa 4b e cola o resumo no PR. Ele remove o label quando todos os cenários tiverem passado ou estiverem não testados com motivo aceito por Vinícius. Nada desse período vai para a `main` antes disso.
 - Confira que não há `ANTHROPIC_API_KEY` no ambiente, para não trocar a cobrança da assinatura pela da API.
 
 ## Quadro de tarefas (Kanzo)
