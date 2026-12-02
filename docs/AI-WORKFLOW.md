@@ -53,7 +53,7 @@ Em "Arquivos alterados" e "Decisões", ligue código a conceito com `arquivo:lin
 
 - Cada problema é **bloqueante** (volta para o implementador) ou **sugestão** (fica registrada, não bloqueia), sempre com `arquivo:linha`.
 - Na rodada seguinte, o revisor confere cada problema original contra o diff corrigido, não só o código novo.
-- **Máximo de 2 rodadas.** Se ainda houver bloqueante, Vinícius decide.
+- **Máximo de 5 rodadas.** Se ainda houver bloqueante, Vinícius decide.
 - A revisão fica em comentários no PR, não em arquivos do repositório. O plugin do Codex devolve o resultado no terminal: quem o executou cola no PR.
 
 ### 4b. Validar aceite (AGY)
@@ -68,16 +68,18 @@ Roda depois do handoff, **no mesmo commit que o Codex revisa**, e pode correr em
   cd ../vemdancarjp-qa && agy -p "<prompt de QA>" --sandbox
   ```
 
+  Na rodada seguinte, reaproveite a worktree com `git -C ../vemdancarjp-qa checkout --detach <novo commit>`.
+
 - **Método, conforme a superfície alterada:**
 
   | Superfície | Como validar | Ambiente |
   |---|---|---|
   | Frontend (agenda pública, telas) | Navegador, executando o cenário como o usuário | `npm run dev` (Vite, local), com a configuração de QA abaixo |
-  | Backend (`backend/`) | Chamadas HTTP aos endpoints, conferindo status, corpo e efeitos no banco | Postgres local com `docker compose up` (só o banco, porta 5433) **e** o backend com `./backend/gradlew bootRun` (porta 8080) |
+  | Backend (`backend/`) | Chamadas HTTP aos endpoints, conferindo status, corpo e efeitos no banco | Ver "Backend local" abaixo |
   | Fluxo que atravessa camadas | Ponta a ponta: ação na tela, chamada à API e resultado persistido | Frontend e backend locais juntos |
 
-- **Configuração do frontend na worktree de QA:** a worktree não herda as variáveis locais, que ficam fora do Git. Configure nela `VITE_AGENDA_SOURCE=api` e `VITE_API_URL=http://localhost:8080`, com as variáveis do Supabase vazias. Sem `VITE_AGENDA_SOURCE=api`, a agenda lê o Supabase. Não reaproveite a configuração de produção.
-- **Dados e ambiente:** só dados de teste, em ambiente local ou preview de teste. Nunca produção (GitHub Pages) nem o Supabase de produção. Login real com Google OIDC ou com o Supabase só se houver conta e projeto de teste; sem eles, o cenário fica **não testado**, com o motivo.
+- **Backend local:** a worktree não herda os arquivos de variáveis, que ficam fora do Git. Na raiz da worktree, exporte `POSTGRES_DB=vemdancarjp`, `POSTGRES_USER=postgres` e `POSTGRES_PASSWORD=postgres` (os padrões de `backend/src/main/resources/application.yml`) e rode `docker compose up -d`, que sobe só o Postgres na porta 5433. Depois, `cd backend && ./gradlew bootRun` (porta 8080). O `docker-compose.yml` fixa o nome `postgres_db`: se o banco de dev já estiver rodando, use esse banco, apenas com dados de teste.
+- **Configuração do frontend na worktree de QA:** configure nela `VITE_AGENDA_SOURCE=api` e deixe `VITE_API_URL` vazio: assim a chamada vai para `/api` e o proxy do `vite.config.ts` a encaminha para `localhost:8080`, sem CORS. O cliente do Supabase é criado na importação e não aceita variáveis vazias: use uma URL e uma chave de mentira que não apontem para nenhum projeto real (por exemplo, `http://localhost:54321`). Sem `VITE_AGENDA_SOURCE=api`, a agenda lê o Supabase. Não reaproveite a configuração de produção.- **Dados e ambiente:** só dados de teste, em ambiente local ou preview de teste. Nunca produção (GitHub Pages) nem o Supabase de produção. Login real com Google OIDC ou com o Supabase só se houver conta e projeto de teste; sem eles, o cenário fica **não testado**, com o motivo.
 - **Resultado:** o AGY devolve um resumo pronto para colar no PR, e quem disparou cola como comentário:
 
   ```markdown
@@ -90,8 +92,8 @@ Roda depois do handoff, **no mesmo commit que o Codex revisa**, e pode correr em
   ```
 
   Estado é **passou**, **falhou** ou **não testado**. "Não testado" sempre leva o motivo (falta de ambiente, de acesso ou de conta de teste). Evidência, quando houver: resposta HTTP, trecho de log, screenshot. Antes de colar no PR, remova tokens, cookies, credenciais e dados pessoais.
-- **Falha:** cenário que falhou conta como **bloqueante** e volta para o implementador. Depois da correção, o AGY repete os cenários afetados **no novo commit**, junto com a rodada seguinte do Codex. Vale o mesmo limite de 2 rodadas; se ainda houver falha, Vinícius decide.
-- **Antes do merge:** o último resumo do QA lista todos os cenários e o commit em que cada um foi validado. Os cenários repetidos usam o mesmo commit da última revisão do Codex. Um cenário validado num commit anterior só vale se a correção não tocou a superfície dele.
+- **Falha:** cenário que falhou conta como **bloqueante** e volta para o implementador. Depois da correção, o AGY repete os cenários afetados **no novo commit**, junto com a rodada seguinte do Codex. Vale o mesmo limite de 5 rodadas; se ainda houver falha, Vinícius decide.
+- **Antes do merge:** o último resumo do QA lista todos os cenários e o commit em que cada um foi validado. Os cenários repetidos usam o mesmo commit da última revisão do Codex. Um cenário validado num commit anterior só vale se a correção não tocou a superfície dele. O HEAD do PR no momento do merge tem que ser esse commit; um commit posterior reabre a revisão e o QA dos cenários afetados.
 
 ### 5. Aprovar
 
