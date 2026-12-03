@@ -12,12 +12,21 @@ verify="$root/.claude/hooks/verify.sh"
 [ -x "$verify" ] || exit 0
 cd "$root" 2>/dev/null || exit 0
 git rev-parse --git-dir >/dev/null 2>&1 || exit 0
-base=$(git merge-base HEAD origin/main 2>/dev/null || git merge-base HEAD origin/master 2>/dev/null || git rev-parse HEAD)
+# base: origin/main, origin/master ou, sem remoto, a main/master local. Sem nenhuma, verifica tudo (falha segura).
+base=""
+for ref in origin/main origin/master main master; do
+  base=$(git merge-base HEAD "$ref" 2>/dev/null) && [ -n "$base" ] && break
+done
 untracked=$(git ls-files --others --exclude-standard)
-changed=$( { git diff --name-only "$base"; printf '%s\n' "$untracked"; } 2>/dev/null | sed '/^$/d' | sort -u)
+if [ -n "$base" ]; then
+  changed=$( { git diff --name-only "$base"; printf '%s\n' "$untracked"; } 2>/dev/null | sed '/^$/d' | sort -u)
+else
+  base="sem-base:$(git rev-parse HEAD^{tree} 2>/dev/null)"
+  changed=$( { git ls-files; printf '%s\n' "$untracked"; } | sed '/^$/d' | sort -u)
+fi
 [ -z "$changed" ] && exit 0
 # impressão digital do conteúdo (não do commit): commitar o que já foi verificado não repete a checagem
-fingerprint=$( { echo "$base"; git diff "$base"; git ls-files --others --exclude-standard -z | xargs -0 -r sha1sum; } 2>/dev/null | sha1sum | cut -d' ' -f1)
+fingerprint=$( { echo "$base"; case "$base" in sem-base:*) git diff HEAD ;; *) git diff "$base" ;; esac; git ls-files --others --exclude-standard -z | xargs -0 -r sha1sum; } 2>/dev/null | sha1sum | cut -d' ' -f1)
 ok=$(git rev-parse --git-path claude-verify-ok)
 failed=$(git rev-parse --git-path claude-verify-failed)
 [ -f "$ok" ] && [ "$(cat "$ok")" = "$fingerprint" ] && exit 0

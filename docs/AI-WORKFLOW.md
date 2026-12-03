@@ -1,4 +1,4 @@
-<!-- Gerado pelo workflow-kit (ai-docs/workflow-kit, versão 1.1.0). Não edite acima do marcador "workflow-kit:local": mude o kit e rode sync.py. A seção "Específico deste repositório", no fim, é deste repositório e o sync a preserva. -->
+<!-- Gerado pelo workflow-kit (ai-docs/workflow-kit, versão 1.2.0). Não edite acima do marcador "workflow-kit:local": mude o kit e rode sync.py. A seção "Específico deste repositório", no fim, é deste repositório e o sync a preserva. -->
 # Fluxo de trabalho com agentes
 
 Como Claude Code, Codex e Antigravity (AGY) trabalham neste repositório: papéis separados, revisão cruzada, QA independente e aprovação humana. Regras, comandos e correções recorrentes ficam no `AGENTS.md`; o estado atual, em `STATUS.md`. O que só vale aqui está em [Específico deste repositório](#específico-deste-repositório).
@@ -129,7 +129,7 @@ Instrução é contexto; hook é a barreira mais forte que temos, mas local e pa
 
 | Peça | Quando roda | O que faz |
 |---|---|---|
-| `.claude/hooks/guard-main-branch.sh` | Antes de `Edit`/`Write` e de `Bash` | Bloqueia edição, `git commit` e `git push` em repositório na `main`/`master` ou com HEAD destacado. Não cobre comando Bash que escreve arquivos (`sed -i`, `>`) |
+| `.claude/hooks/guard-main-branch.py` | Antes de `Edit`/`Write` e de `Bash` | Em repositório na `main`/`master` ou com HEAD destacado, bloqueia edição, `git commit`/`git push` e escrita por Bash (`sed -i`, `perl -i`, `tee`, `>`), seguindo `cd` e `git -C`; bloqueia também quando não consegue determinar o diretório. Não detecta escrita feita por um programa (`python -c`, script) |
 | `.claude/hooks/forbidden-patterns.sh` | Antes de `Edit`/`Write` | Bloqueia texto proibido listado em `.claude/forbidden-patterns.tsv` (do repositório; glob relativo à raiz) |
 | `.claude/hooks/stop-verify.sh` | Ao parar (`Stop`) | Se o conteúdo da branch ainda não foi verificado, roda `.claude/hooks/verify.sh` (do repositório). Falha devolve o Claude ao trabalho; se ele parar de novo sem mudar nada (falha esperada, como TDD no vermelho, já explicada), deixa parar. Se mudou, verifica de novo |
 | `.claude/hooks/pr-review-reminder.sh` | Depois de `gh pr create` e `git push` | Com PR aberto, lembra de disparar a revisão do Codex e o QA |
