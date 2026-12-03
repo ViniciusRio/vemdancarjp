@@ -82,7 +82,9 @@ def segments(tokens: list[str]):
             yield op, cur, outs
             op, cur, outs = t, [], []
         elif t in ("(", ")"):
-            pass
+            yield op, cur, outs
+            yield t, [], []
+            op, cur, outs = None, [], []
         elif t in REDIRECTS or (t.endswith(">") and t.rstrip(">").isdigit()):
             if i + 1 < len(tokens):
                 outs.append(tokens[i + 1]); i += 1
@@ -106,12 +108,14 @@ def git_targets(tokens: list[str], dirs: set[str | None]) -> tuple[str | None, s
     while i < len(tokens):
         t = tokens[i]
         val = None
-        if t in ("-C", "--git-dir", "--work-tree") and i + 1 < len(tokens):
+        if t in ("-C", "--git-dir") and i + 1 < len(tokens):
             val, i = tokens[i + 1], i + 2
         elif t.startswith("-C") and len(t) > 2:
             val, i = t[2:], i + 1
-        elif t.startswith(("--git-dir=", "--work-tree=")):
+        elif t.startswith("--git-dir="):
             val, i = t.split("=", 1)[1], i + 1
+        elif t == "--work-tree" and i + 1 < len(tokens):
+            i += 2; continue  # a branch vem do repositório (git dir), não da work tree
         elif t in ("-c", "--namespace", "--exec-path") and i + 1 < len(tokens):
             i += 2; continue
         elif t.startswith("-"):
@@ -123,6 +127,13 @@ def git_targets(tokens: list[str], dirs: set[str | None]) -> tuple[str | None, s
                 val = val[:-5] if val.rstrip("/").endswith("/.git") else os.path.join(val, "..")
             dirs = {resolve(d, val) if d else None for d in dirs}
     return None, dirs
+
+
+def in_place(t: str) -> bool:
+    """`-i`, `-i.bak`, `-Ei`, `-pi`, `-ni`, `--in-place[=SUF]`."""
+    if t.startswith("--in-place"):
+        return True
+    return t.startswith("-") and not t.startswith("--") and "i" in t[1:]
 
 
 def sed_files(tokens: list[str]) -> list[str]:
@@ -138,6 +149,24 @@ def sed_files(tokens: list[str]) -> list[str]:
     return out
 
 
+COVERED = re.compile(r"\bgit\b.*\b(commit|push|merge|rebase|cherry-pick|am|revert)\b"
+                     r"|\b(sed|perl)\b.*\s(-[A-Za-z0-9.]*i|--in-place)|\btee\b|[^0-9&]>|^>")
+
+
+def possible_dirs(tokens: list[str], cwd: str) -> set[str | None]:
+    """O diretório inicial e todo destino de cd ou git -C/--git-dir que aparece no comando."""
+    out: set[str | None] = {cwd}
+    for i, t in enumerate(tokens):
+        nxt = tokens[i + 1] if i + 1 < len(tokens) else None
+        if t in ("cd", "-C", "--git-dir") and nxt:
+            out.add(resolve(cwd, nxt))
+        elif t.startswith("-C") and len(t) > 2:
+            out.add(resolve(cwd, t[2:]))
+        elif t.startswith("--git-dir="):
+            out.add(resolve(cwd, t.split("=", 1)[1]))
+    return out
+
+
 def guard_bash(cmd: str, cwd: str) -> None:
     try:
         tokens = tokenize(cmd)
@@ -146,8 +175,23 @@ def guard_bash(cmd: str, cwd: str) -> None:
             block("comando que o hook não consegue analisar (aspas desbalanceadas).")
         return
     dirs: set[str | None] = {cwd}
+    nested = re.search(r"\$\(|`|<\(|>\(|\beval\b|\b(ba|z|da)?sh\s+-c\b|\bxargs\b|\bfind\b.*-exec", cmd)
+    if nested and COVERED.search(cmd):
+        # comando aninhado (substituição, eval, sh -c, xargs, find -exec): não seguimos o interior;
+        # basta haver operação coberta e algum diretório possível fora de branch de trabalho
+        for d in possible_dirs(tokens, cwd):
+            if d is None:
+                block("operação coberta dentro de comando aninhado, num diretório que o hook não consegue determinar.")
+            check(d, "operação coberta dentro de comando aninhado ($(...), eval, sh -c, xargs)")
+    stack: list[set[str | None]] = []
     pending_cd: tuple[set, set] | None = None
     for op, toks, outs in segments(tokens):
+        if op == "(":
+            stack.append(set(dirs)); continue
+        if op == ")":
+            dirs = stack.pop() if stack else dirs
+            pending_cd = None
+            continue
         if pending_cd is not None:
             prev, new = pending_cd
             ok = op == "&&" and all(d and os.path.isdir(d) for d in new)
@@ -157,6 +201,14 @@ def guard_bash(cmd: str, cwd: str) -> None:
         while toks and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", toks[0]):
             k, v = toks[0].split("=", 1); env[k] = v; toks = toks[1:]
         name = toks[0] if toks else ""
+        for f in outs:
+            if f.startswith(SAFE_REDIRECT):
+                continue
+            for d in dirs:
+                p = resolve(d, f) if d else None
+                if p is None:
+                    block(f"escrita em {f}: o hook não consegue determinar o caminho.")
+                check(p, f"escrita em {f}")
         if name in ("cd", "pushd", "popd"):
             if name == "cd" and len(toks) >= 2:
                 new = {resolve(d, toks[1]) if d else None for d in dirs}
@@ -173,14 +225,10 @@ def guard_bash(cmd: str, cwd: str) -> None:
                 gdirs = {None}
             if sub in ("commit", "push", "merge", "rebase", "cherry-pick", "am", "revert"):
                 targets += [(d, f"git {sub}") for d in gdirs]
-        elif name in ("sed", "perl") and any(t.startswith("-i") or t in ("-pi", "-pie") for t in toks[1:]):
+        elif name in ("sed", "perl") and any(in_place(t) for t in toks[1:]):
             targets += [(resolve(d, f) if d else None, f"{name} -i em {f}") for f in sed_files(toks) for d in dirs]
         elif name == "tee":
             targets += [(resolve(d, f) if d else None, f"tee em {f}") for f in toks[1:] if not f.startswith("-") for d in dirs]
-        for f in outs:
-            if f.startswith(SAFE_REDIRECT):
-                continue
-            targets += [(resolve(d, f) if d else None, f"escrita em {f}") for d in dirs]
         for path, what in targets:
             if path is None:
                 block(f"{what}: o hook não consegue determinar o diretório ou o caminho.")

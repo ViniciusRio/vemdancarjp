@@ -1,4 +1,4 @@
-<!-- Gerado pelo workflow-kit (ai-docs/workflow-kit, versão 1.3.0). Não edite acima do marcador "workflow-kit:local": mude o kit e rode sync.py. A seção "Específico deste repositório", no fim, é deste repositório e o sync a preserva. -->
+<!-- Gerado pelo workflow-kit (ai-docs/workflow-kit, versão 1.4.0). Não edite acima do marcador "workflow-kit:local": mude o kit e rode sync.py. A seção "Específico deste repositório", no fim, é deste repositório e o sync a preserva. -->
 # Fluxo de trabalho com agentes
 
 Como Claude Code, Codex e Antigravity (AGY) trabalham neste repositório: papéis separados, revisão cruzada, QA independente e aprovação humana. Regras, comandos e correções recorrentes ficam no `AGENTS.md`; o estado atual, em `STATUS.md`. O que só vale aqui está em [Específico deste repositório](#específico-deste-repositório).
