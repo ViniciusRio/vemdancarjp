@@ -103,7 +103,7 @@ Todas as respostas das oito rotas SHALL incluir `Cache-Control: no-store`, inclu
 - **THEN** a agenda mostra o local novo e os valores editados na ordem de `sortOrder` e não mostra o removido
 
 ### Requirement: Demais rotas administrativas bloqueadas
-Rotas em `/api/admin/**` fora de `/api/admin/events/**`, `/api/admin/variable-venues/**` e `/api/admin/other-venues/**` SHALL continuar bloqueadas, inclusive para sessões `APPROVED`.
+Rotas em `/api/admin/**` fora de `/api/admin/events/**`, `/api/admin/variable-venues/**`, `/api/admin/other-venues/**` e `/api/admin/access/**` SHALL continuar bloqueadas, inclusive para sessões `APPROVED`. Cada um desses prefixos é regido pelos requisitos da sua própria capability.
 
 #### Scenario: Rota administrativa desconhecida
 - **WHEN** uma sessão aprovada solicita, com CSRF válido, uma rota como `GET /api/admin/admins` ou `POST /api/admin/venues`
