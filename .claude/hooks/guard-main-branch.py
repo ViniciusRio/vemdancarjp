@@ -6,6 +6,10 @@ Bloqueia, em repositório na main/master ou com HEAD destacado:
 - Bash com git commit/push/merge/rebase/cherry-pick/am/revert, ou com escrita em arquivo
   (`sed -i`, `perl -i`, `tee`, redirecionamento `>`, `>>`, `&>`, `N>`), em qualquer comando.
 
+Barreira de melhor esforço contra erro acidental, não contra quem tenta contorná-la: comando aninhado
+($(...), crase, eval, sh -c, xargs, find -exec) com operação coberta é bloqueado se qualquer caminho citado
+no texto estiver na main; o interior não é interpretado. A garantia final é o ruleset e o merge humano.
+
 O comando é tokenizado respeitando aspas. Depois de um `cd`, o diretório só muda com certeza se o próximo
 operador for `&&` e o destino existir; nos demais casos, valem o anterior e o novo. `git -C`, `--git-dir` e
 `--work-tree` são resolvidos. Se algo não puder ser determinado (variável, glob, substituição de comando,
@@ -102,8 +106,12 @@ def segments(tokens: list[str]):
     yield op, cur, outs
 
 
+WT: list[str] = []
+
+
 def git_targets(tokens: list[str], dirs: set[str | None]) -> tuple[str | None, set[str | None]]:
-    """Para `git [opções globais] sub`, devolve (sub, diretórios efetivos)."""
+    """Para `git [opções globais] sub`, devolve (sub, diretórios efetivos). Work trees ficam em WT."""
+    WT.clear()
     i = 1
     while i < len(tokens):
         t = tokens[i]
@@ -115,7 +123,9 @@ def git_targets(tokens: list[str], dirs: set[str | None]) -> tuple[str | None, s
         elif t.startswith("--git-dir="):
             val, i = t.split("=", 1)[1], i + 1
         elif t == "--work-tree" and i + 1 < len(tokens):
-            i += 2; continue  # a branch vem do repositório (git dir), não da work tree
+            WT.append(tokens[i + 1]); i += 2; continue  # a branch vem do git dir; a work tree vale p/ merge etc.
+        elif t.startswith("--work-tree="):
+            WT.append(t.split("=", 1)[1]); i += 1; continue
         elif t in ("-c", "--namespace", "--exec-path") and i + 1 < len(tokens):
             i += 2; continue
         elif t.startswith("-"):
@@ -149,13 +159,21 @@ def sed_files(tokens: list[str]) -> list[str]:
     return out
 
 
-COVERED = re.compile(r"\bgit\b.*\b(commit|push|merge|rebase|cherry-pick|am|revert)\b"
-                     r"|\b(sed|perl)\b.*\s(-[A-Za-z0-9.]*i|--in-place)|\btee\b|[^0-9&]>|^>")
+COVERED = re.compile(r"\bgit\b.*\b(commit|push|merge|rebase|cherry-pick|am|revert|pull|reset|checkout|switch|restore|stash)\b"
+                     r"|\b(sed|perl)\b.*\s(-[A-Za-z0-9.]*i|--in-place)|\btee\b|[^0-9&]>|^>", re.S)
+NESTED = re.compile(r"\$\(|`|<\(|>\(|\beval\b|\b(ba|z|da|k)?sh\s+(-\w+\s+)*-\w*c\b|\bxargs\b|\bfind\b.*-exec"
+                    r"|\bsource\b|\bparallel\b", re.S)
+WRAPPERS = {"command", "builtin", "exec", "nohup", "time", "sudo", "env", "timeout", "nice", "stdbuf"}
+PATHLIKE = re.compile(r"""(?:^|(?<=[\s'"=(:]))(~?/[^\s'"`;&|()<>]+|\.\.?(?:/[^\s'"`;&|()<>]*)?)""")
+WORKTREE_OPS = {"merge", "rebase", "cherry-pick", "revert", "am", "pull", "reset", "checkout", "switch", "restore", "stash"}
 
 
-def possible_dirs(tokens: list[str], cwd: str) -> set[str | None]:
-    """O diretório inicial e todo destino de cd ou git -C/--git-dir que aparece no comando."""
+def possible_dirs(tokens: list[str], cwd: str, cmd: str = "") -> set[str | None]:
+    """O diretório inicial, todo destino de cd ou git -C/--git-dir e todo caminho citado no texto do comando
+    (inclusive dentro de aspas, $(...) e sh -c)."""
     out: set[str | None] = {cwd}
+    for m in PATHLIKE.finditer(cmd):
+        out.add(resolve(cwd, m.group(1)))
     for i, t in enumerate(tokens):
         nxt = tokens[i + 1] if i + 1 < len(tokens) else None
         if t in ("cd", "-C", "--git-dir") and nxt:
@@ -168,6 +186,7 @@ def possible_dirs(tokens: list[str], cwd: str) -> set[str | None]:
 
 
 def guard_bash(cmd: str, cwd: str) -> None:
+    cmd = cmd.replace("\\\n", "")  # continuação de linha
     try:
         tokens = tokenize(cmd)
     except ValueError:
@@ -175,11 +194,10 @@ def guard_bash(cmd: str, cwd: str) -> None:
             block("comando que o hook não consegue analisar (aspas desbalanceadas).")
         return
     dirs: set[str | None] = {cwd}
-    nested = re.search(r"\$\(|`|<\(|>\(|\beval\b|\b(ba|z|da)?sh\s+-c\b|\bxargs\b|\bfind\b.*-exec", cmd)
-    if nested and COVERED.search(cmd):
+    if NESTED.search(cmd) and COVERED.search(cmd):
         # comando aninhado (substituição, eval, sh -c, xargs, find -exec): não seguimos o interior;
         # basta haver operação coberta e algum diretório possível fora de branch de trabalho
-        for d in possible_dirs(tokens, cwd):
+        for d in possible_dirs(tokens, cwd, cmd):
             if d is None:
                 block("operação coberta dentro de comando aninhado, num diretório que o hook não consegue determinar.")
             check(d, "operação coberta dentro de comando aninhado ($(...), eval, sh -c, xargs)")
@@ -200,6 +218,14 @@ def guard_bash(cmd: str, cwd: str) -> None:
         env = {}
         while toks and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", toks[0]):
             k, v = toks[0].split("=", 1); env[k] = v; toks = toks[1:]
+        while toks and toks[0] in WRAPPERS:
+            w = toks.pop(0)
+            if w == "timeout" and toks and re.fullmatch(r"[0-9.]+[smhd]?", toks[0]):
+                toks.pop(0)
+            while w in ("env", "sudo", "nice", "stdbuf") and toks and (toks[0].startswith("-") or "=" in toks[0]):
+                k = toks.pop(0)
+                if "=" in k and k.split("=", 1)[0] in ("GIT_DIR", "GIT_WORK_TREE"):
+                    env[k.split("=", 1)[0]] = k.split("=", 1)[1]
         name = toks[0] if toks else ""
         for f in outs:
             if f.startswith(SAFE_REDIRECT):
@@ -223,8 +249,10 @@ def guard_bash(cmd: str, cwd: str) -> None:
             sub, gdirs = git_targets(toks, dirs)
             if "GIT_DIR" in env or "GIT_WORK_TREE" in env:
                 gdirs = {None}
-            if sub in ("commit", "push", "merge", "rebase", "cherry-pick", "am", "revert"):
+            if sub in {"commit", "push"} | WORKTREE_OPS:
                 targets += [(d, f"git {sub}") for d in gdirs]
+            if sub in WORKTREE_OPS:
+                targets += [(resolve(d, w) if d else None, f"git {sub} na work tree {w}") for w in WT for d in dirs]
         elif name in ("sed", "perl") and any(in_place(t) for t in toks[1:]):
             targets += [(resolve(d, f) if d else None, f"{name} -i em {f}") for f in sed_files(toks) for d in dirs]
         elif name == "tee":
@@ -248,4 +276,11 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception as exc:  # erro do próprio hook: falha fechada (bloqueia e diz onde corrigir)
+        print(f"guard-main-branch.py falhou ({type(exc).__name__}: {exc}); operação bloqueada por segurança. "
+              "Corrija o hook em ai-docs/workflow-kit e rode sync.py.", file=sys.stderr)
+        sys.exit(2)
