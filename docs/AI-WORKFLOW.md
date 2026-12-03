@@ -1,4 +1,4 @@
-<!-- Gerado pelo workflow-kit (ai-docs/workflow-kit, versão 1.0.0). Não edite acima do marcador "workflow-kit:local": mude o kit e rode sync.py. A seção "Específico deste repositório", no fim, é deste repositório e o sync a preserva. -->
+<!-- Gerado pelo workflow-kit (ai-docs/workflow-kit, versão 1.1.0). Não edite acima do marcador "workflow-kit:local": mude o kit e rode sync.py. A seção "Específico deste repositório", no fim, é deste repositório e o sync a preserva. -->
 # Fluxo de trabalho com agentes
 
 Como Claude Code, Codex e Antigravity (AGY) trabalham neste repositório: papéis separados, revisão cruzada, QA independente e aprovação humana. Regras, comandos e correções recorrentes ficam no `AGENTS.md`; o estado atual, em `STATUS.md`. O que só vale aqui está em [Específico deste repositório](#específico-deste-repositório).
@@ -22,14 +22,14 @@ Como Claude Code, Codex e Antigravity (AGY) trabalham neste repositório: papéi
 - O Codex revisa a spec antes do código e Vinícius a aprova. Nenhuma implementação (inclusive `/openspec-apply-change`) começa antes das duas coisas.
 - **Exceções, sem change:**
   - Tarefa pequena (typo, uma linha, ajuste trivial): um agente resolve, sem o fluxo completo, com a explicação no chat.
-  - Mudança de processo ou documentação: o plano aprovado vale como spec.
+  - Mudança de processo ou documentação: o plano aprovado por Vinícius, com a branch nomeada, vale como spec. A revisão do Codex acontece no PR, antes do merge.
 
 ### 2. Implementar
-- O trabalho acontece em branch própria (`feat/...`, `fix/...`, `chore/...`, `docs/...`), criada **antes** da primeira edição, nunca na `main`. No Claude Code, um hook bloqueia edição com o repositório na `main`.
+- O trabalho acontece em branch própria (`feat/...`, `fix/...`, `chore/...`, `docs/...`), criada **antes** da primeira edição, nunca na `main`. No Claude Code, um hook bloqueia edição, `git commit` e `git push` com o repositório na `main` ou com HEAD destacado.
 - O progresso fica no `tasks.md` da change. Faça a menor mudança que satisfaça a tarefa, sem refactors não relacionados.
 - Commit, push e PR só com autorização explícita. Aprovar um plano ou spec que nomeia a branch e declara que autoriza essas operações vale só para ela. Nunca autoriza push na `main`, force-push ou merge.
 - **Pronto para o handoff:** lint, compilação e testes rodados pelo próprio implementador (comandos no `AGENTS.md`), e `STATUS.md` atualizado. Falha anterior à mudança é relatada, não escondida nem corrigida sem explicar.
-- O hook `Stop` do Claude Code roda a checagem rápida (`.claude/hooks/verify.sh`) quando há mudança ainda não verificada. Ele não substitui a suíte completa antes do handoff, e o CI do PR repete as checagens fora da máquina do agente.
+- O hook `Stop` do Claude Code roda a checagem rápida (`.claude/hooks/verify.sh`) quando o conteúdo da branch (commits desde `origin/main` e mudanças locais) ainda não foi verificado. Ele não substitui a suíte completa antes do handoff, e o CI do PR repete as checagens fora da máquina do agente.
 
 ### 3. Handoff
 O implementador abre o PR e escreve o handoff na descrição, com o formato de `.github/pull_request_template.md`. Em "Arquivos alterados" e "Decisões", ligue código a conceito com `arquivo:linha`. Quando a etapa 4b se aplicar, liste os cenários de aceite que o QA deve validar, tirados dos critérios da spec, com dados de teste e o ambiente indicado. Se não se aplicar, escreva o motivo.
@@ -125,19 +125,19 @@ Quando um agente repetir um erro já corrigido, acrescente-o às correções rec
 
 ## Automação do Claude Code
 
-Instrução é contexto; hook é garantia. As regras sem exceção ficam em hooks de `.claude/settings.json`, que só valem para o Claude Code. Codex e AGY seguem as mesmas regras pelo `AGENTS.md`.
+Instrução é contexto; hook é a barreira mais forte que temos, mas local e parcial. As regras sem exceção ficam em hooks de `.claude/settings.json`, que só valem para o Claude Code; Codex e AGY seguem as mesmas regras pelo `AGENTS.md`, e o merge continua sendo de Vinícius.
 
 | Peça | Quando roda | O que faz |
 |---|---|---|
-| `.claude/hooks/guard-main-branch.sh` | Antes de `Edit`/`Write` | Bloqueia edição em arquivo de repositório que está na `main` ou `master` |
-| `.claude/hooks/forbidden-patterns.sh` | Antes de `Edit`/`Write` | Bloqueia texto proibido listado em `.claude/forbidden-patterns.tsv` (do repositório) |
-| `.claude/hooks/stop-verify.sh` | Ao parar (`Stop`) | Se houver mudança ainda não verificada, roda `.claude/hooks/verify.sh` (do repositório). Falha devolve o Claude ao trabalho uma vez; se a falha for esperada (TDD no vermelho), ele explica e para |
+| `.claude/hooks/guard-main-branch.sh` | Antes de `Edit`/`Write` e de `Bash` | Bloqueia edição, `git commit` e `git push` em repositório na `main`/`master` ou com HEAD destacado. Não cobre comando Bash que escreve arquivos (`sed -i`, `>`) |
+| `.claude/hooks/forbidden-patterns.sh` | Antes de `Edit`/`Write` | Bloqueia texto proibido listado em `.claude/forbidden-patterns.tsv` (do repositório; glob relativo à raiz) |
+| `.claude/hooks/stop-verify.sh` | Ao parar (`Stop`) | Se o conteúdo da branch ainda não foi verificado, roda `.claude/hooks/verify.sh` (do repositório). Falha devolve o Claude ao trabalho; se ele parar de novo sem mudar nada (falha esperada, como TDD no vermelho, já explicada), deixa parar. Se mudou, verifica de novo |
 | `.claude/hooks/pr-review-reminder.sh` | Depois de `gh pr create` e `git push` | Com PR aberto, lembra de disparar a revisão do Codex e o QA |
 | `.claude/scripts/codex-review.sh` | Manual | Revisão adversarial do Codex, somente leitura, contra `origin/main` |
 | `.claude/agents/spec-reviewer.md` | Sem Codex disponível | Revisor provisório somente leitura (`Read`, `Grep`, `Glob`) |
 | `.claude/agents/finder.md` | Busca ampla | Busca barata com Haiku; devolve só `arquivo:linha` e um resumo |
 
-- As skills ficam em `.agents/skills/`, que Codex e AGY leem; `.claude/skills/<nome>` é link simbólico para lá. As skills geradas pelo OpenSpec são exceção: o `openspec update` as regrava nos dois lugares.
+- Quando o repositório tem `.agents/skills/` (que Codex e AGY leem), as skills comuns ficam lá e `.claude/skills/<nome>` é link simbólico para elas. As skills geradas pelo OpenSpec são exceção: o `openspec update` as regrava em cada pasta.
 - `/openspec-archive-change` tem `disable-model-invocation: true`: só Vinícius dispara o arquivamento.
 - Mantenha as skills upstream (`tdd`, `codebase-design`, `diagnosing-bugs`) sem modificações locais. Revise as mudanças antes de aceitar uma atualização.
 

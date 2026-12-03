@@ -17,7 +17,7 @@ O fluxo com agentes (ADR-004) existe em quatro repositórios pessoais, cada um c
 - `ai-docs/workflow-kit` (fora do repositório) é a fonte do `docs/AI-WORKFLOW.md`, dos hooks, dos subagentes, do script de revisão e do template de PR. `sync.py` aplica e `sync.py --check` acusa divergência. O que é só deste repositório fica na seção "Específico deste repositório", que o sync preserva.
 - Hooks do Claude Code: bloqueio de edição na `main`; padrões proibidos (`.claude/forbidden-patterns.tsv`: Options API e `localStorage`); checagem rápida ao parar (`.claude/hooks/verify.sh`: type-check, testes relacionados e compilação do backend); lembrete de revisão e QA depois de `gh pr create` e `git push`.
 - Revisão do Codex por `.claude/scripts/codex-review.sh`, somente leitura, até 5 rodadas; AGY faz o QA de aceite e assume a implementação no modo reserva.
-- `.github/workflows/ci.yml` roda no PR type-check, lint sem `--fix`, testes, build e os testes do backend. O check `ci` entra no ruleset da `main`.
+- `.github/workflows/ci.yml` roda no PR type-check, lint sem `--fix`, testes, build e o `./gradlew build` do backend (com testes). O check `ci` entra no ruleset da `main`.
 
 ## Consequências
 
