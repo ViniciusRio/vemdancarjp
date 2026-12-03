@@ -3,10 +3,13 @@
 
 Bloqueia, em repositório na main/master ou com HEAD destacado:
 - Edit/Write/NotebookEdit no arquivo;
-- Bash com `git commit`/`git push`, ou com escrita em arquivo (`sed -i`, `perl -i`, `tee`, `>`/`>>`).
+- Bash com git commit/push/merge/rebase/cherry-pick/am/revert, ou com escrita em arquivo
+  (`sed -i`, `perl -i`, `tee`, redirecionamento `>`, `>>`, `&>`, `N>`), em qualquer comando.
 
-O diretório de cada trecho do comando é seguido em ordem (`cd X`, `git -C X`). Se não for possível resolvê-lo
-(variável, substituição de comando, pushd), o trecho que faz commit, push ou escrita é bloqueado.
+O comando é tokenizado respeitando aspas. Depois de um `cd`, o diretório só muda com certeza se o próximo
+operador for `&&` e o destino existir; nos demais casos, valem o anterior e o novo. `git -C`, `--git-dir` e
+`--work-tree` são resolvidos. Se algo não puder ser determinado (variável, glob, substituição de comando,
+pushd, GIT_DIR), o trecho que faz commit, push ou escrita é bloqueado.
 Arquivo fora de qualquer repositório Git (memória, scratchpad) é liberado de propósito.
 Limite conhecido: escrita por um programa arbitrário (python -c, um script) não é detectada.
 """
@@ -19,8 +22,9 @@ import shlex
 import subprocess
 import sys
 
-SEGMENT_SPLIT = re.compile(r"\|\||&&|;|\||\n|&")
-SAFE_REDIRECT = ("/dev/", "/tmp/")
+SEPARATORS = {";", "&&", "||", "|", "&", "|&", "\n"}
+REDIRECTS = {">", ">>", ">|", "&>", "&>>"}
+SAFE_REDIRECT = ("/dev/",)
 
 
 def state(path: str) -> str:
@@ -41,7 +45,8 @@ def state(path: str) -> str:
 
 def block(msg: str) -> None:
     print(f"Bloqueado: {msg} Crie a branch (feat/..., fix/..., chore/..., docs/...) antes "
-          "(docs/AI-WORKFLOW.md, etapa 2).", file=sys.stderr)
+          "(docs/AI-WORKFLOW.md, etapa 2). Se o destino for outra worktree, use `git -C <caminho>`.",
+          file=sys.stderr)
     sys.exit(2)
 
 
@@ -54,80 +59,132 @@ def check(path: str, what: str) -> None:
 
 
 def resolve(base: str, target: str) -> str | None:
-    if re.search(r"[$`]|\$\(", target):
+    if re.search(r"[$`*?]", target):
         return None
     target = os.path.expanduser(target)
     return os.path.normpath(target if os.path.isabs(target) else os.path.join(base, target))
 
 
-def git_subcommand(tokens: list[str]) -> tuple[str | None, list[str]]:
-    """Para `git [opções globais] sub ...`, devolve (sub, alvos de -C)."""
-    targets, i = [], 1
+def tokenize(cmd: str) -> list[str]:
+    """Tokens respeitando aspas; operadores e redirecionamentos viram tokens próprios."""
+    lex = shlex.shlex(cmd.replace("\n", " ; "), posix=True, punctuation_chars=";&|<>()")
+    lex.whitespace_split = True
+    lex.commenters = ""
+    return list(lex)
+
+
+def segments(tokens: list[str]):
+    """Gera (operador anterior, tokens do trecho, alvos de redirecionamento de escrita)."""
+    op, cur, outs, i = None, [], [], 0
     while i < len(tokens):
         t = tokens[i]
-        if t == "-C" and i + 1 < len(tokens):
-            targets.append(tokens[i + 1]); i += 2; continue
-        if t in ("-c", "--git-dir", "--work-tree", "--namespace") and i + 1 < len(tokens):
+        if t in SEPARATORS:
+            yield op, cur, outs
+            op, cur, outs = t, [], []
+        elif t in ("(", ")"):
+            pass
+        elif t in REDIRECTS or (t.endswith(">") and t.rstrip(">").isdigit()):
+            if i + 1 < len(tokens):
+                outs.append(tokens[i + 1]); i += 1
+        elif t == ">&" and i + 1 < len(tokens):
+            nxt = tokens[i + 1]; i += 1
+            if not nxt.isdigit() and nxt != "-":
+                outs.append(nxt)
+        elif t in ("<", "<<", "<<<") and i + 1 < len(tokens):
+            i += 1
+        elif t.isdigit() and i + 1 < len(tokens) and tokens[i + 1] in (">", ">>", ">&", ">|"):
+            pass  # descritor antes do redirecionamento (2>, 1>>)
+        else:
+            cur.append(t)
+        i += 1
+    yield op, cur, outs
+
+
+def git_targets(tokens: list[str], dirs: set[str | None]) -> tuple[str | None, set[str | None]]:
+    """Para `git [opções globais] sub`, devolve (sub, diretórios efetivos)."""
+    i = 1
+    while i < len(tokens):
+        t = tokens[i]
+        val = None
+        if t in ("-C", "--git-dir", "--work-tree") and i + 1 < len(tokens):
+            val, i = tokens[i + 1], i + 2
+        elif t.startswith("-C") and len(t) > 2:
+            val, i = t[2:], i + 1
+        elif t.startswith(("--git-dir=", "--work-tree=")):
+            val, i = t.split("=", 1)[1], i + 1
+        elif t in ("-c", "--namespace", "--exec-path") and i + 1 < len(tokens):
             i += 2; continue
-        if t.startswith("-"):
+        elif t.startswith("-"):
             i += 1; continue
-        return t, targets
-    return None, targets
+        else:
+            return t, dirs
+        if val is not None:
+            if t.startswith("--git-dir"):
+                val = val[:-5] if val.rstrip("/").endswith("/.git") else os.path.join(val, "..")
+            dirs = {resolve(d, val) if d else None for d in dirs}
+    return None, dirs
 
 
-def writes_file(tokens: list[str], raw: str) -> list[str]:
-    """Arquivos que o trecho escreve (aproximação)."""
-    out = []
-    if tokens and tokens[0] in ("sed", "perl") and any(t.startswith("-i") or t == "-pi" for t in tokens[1:]):
-        out += [t for t in tokens[1:] if not t.startswith("-")][1:]  # depois do script
-    if tokens and tokens[0] == "tee":
-        out += [t for t in tokens[1:] if not t.startswith("-")]
-    for m in re.finditer(r"(?<![0-9&])>>?\s*([^\s;&|]+)", raw):
-        out.append(m.group(1))
-    for m in re.finditer(r"\b1>>?\s*([^\s;&|]+)", raw):
-        out.append(m.group(1))
-    return [f for f in out if not f.startswith(SAFE_REDIRECT) and not f.startswith("&")]
+def sed_files(tokens: list[str]) -> list[str]:
+    """Para `sed -i`/`perl -i`: todo operando que não é opção (nem argumento de -e/-f) pode ser arquivo."""
+    out, i = [], 1
+    while i < len(tokens):
+        t = tokens[i]
+        if t in ("-e", "-f", "--expression", "--file", "-E" if tokens[0] == "perl" else "\0"):
+            i += 2; continue
+        if not t.startswith("-"):
+            out.append(t)
+        i += 1
+    return out
 
 
 def guard_bash(cmd: str, cwd: str) -> None:
-    cur: str | None = cwd
-    for raw in SEGMENT_SPLIT.split(cmd):
-        raw = raw.strip().lstrip("(").rstrip(")").strip()
-        if not raw:
-            continue
-        try:
-            tokens = shlex.split(raw, comments=False)
-        except ValueError:
-            tokens = raw.split()
-        while tokens and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", tokens[0]):
-            tokens = tokens[1:]  # VAR=valor comando
-        if not tokens:
-            continue
-        if tokens[0] in ("cd", "pushd"):
-            if tokens[0] == "pushd" or len(tokens) < 2:
-                cur = None if tokens[0] == "pushd" else os.path.expanduser("~")
+    try:
+        tokens = tokenize(cmd)
+    except ValueError:
+        if re.search(r"\bgit\b.*\b(commit|push)\b|\bsed\b.*-i|\btee\b|>", cmd):
+            block("comando que o hook não consegue analisar (aspas desbalanceadas).")
+        return
+    dirs: set[str | None] = {cwd}
+    pending_cd: tuple[set, set] | None = None
+    for op, toks, outs in segments(tokens):
+        if pending_cd is not None:
+            prev, new = pending_cd
+            ok = op == "&&" and all(d and os.path.isdir(d) for d in new)
+            dirs = new if ok else prev | new
+            pending_cd = None
+        env = {}
+        while toks and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", toks[0]):
+            k, v = toks[0].split("=", 1); env[k] = v; toks = toks[1:]
+        name = toks[0] if toks else ""
+        if name in ("cd", "pushd", "popd"):
+            if name == "cd" and len(toks) >= 2:
+                new = {resolve(d, toks[1]) if d else None for d in dirs}
+            elif name == "cd":
+                new = {os.path.expanduser("~")}
             else:
-                cur = resolve(cur, tokens[1]) if cur else None
+                new = {None}
+            pending_cd = (dirs, new)
             continue
-        if tokens[0] == "git":
-            sub, targets = git_subcommand(tokens)
-            if sub in ("commit", "push"):
-                d = cur
-                for t in targets:
-                    d = resolve(d, t) if d else None
-                if d is None:
-                    block(f"`git {sub}` num diretório que o hook não consegue determinar.")
-                check(d, f"git {sub}")
-            continue
-        files = writes_file(tokens, raw)
-        if files:
-            if cur is None:
-                block("escrita em arquivo num diretório que o hook não consegue determinar.")
-            for f in files:
-                p = resolve(cur, f)
-                if p is None:
-                    block(f"escrita em `{f}`, caminho que o hook não consegue determinar.")
-                check(p, f"escrita em {f}")
+        targets: list[tuple[str | None, str]] = []
+        if name == "git":
+            sub, gdirs = git_targets(toks, dirs)
+            if "GIT_DIR" in env or "GIT_WORK_TREE" in env:
+                gdirs = {None}
+            if sub in ("commit", "push", "merge", "rebase", "cherry-pick", "am", "revert"):
+                targets += [(d, f"git {sub}") for d in gdirs]
+        elif name in ("sed", "perl") and any(t.startswith("-i") or t in ("-pi", "-pie") for t in toks[1:]):
+            targets += [(resolve(d, f) if d else None, f"{name} -i em {f}") for f in sed_files(toks) for d in dirs]
+        elif name == "tee":
+            targets += [(resolve(d, f) if d else None, f"tee em {f}") for f in toks[1:] if not f.startswith("-") for d in dirs]
+        for f in outs:
+            if f.startswith(SAFE_REDIRECT):
+                continue
+            targets += [(resolve(d, f) if d else None, f"escrita em {f}") for d in dirs]
+        for path, what in targets:
+            if path is None:
+                block(f"{what}: o hook não consegue determinar o diretório ou o caminho.")
+            check(path, what)
 
 
 def main() -> None:
