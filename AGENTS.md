@@ -4,11 +4,11 @@ Fonte única de regras do projeto. Estado atual: `STATUS.md`.
 
 ## Fluxo de trabalho
 
-- Claude Code implementa, Codex revisa em modo somente leitura e Vinícius aprova e faz o merge.
+- Claude Code implementa, Codex revisa em modo somente leitura (até 5 rodadas), AGY faz o QA de aceite no navegador e por HTTP, e Vinícius aprova e faz o merge. No modo reserva, o AGY implementa e o Codex segue revisando.
 - Mudança relevante começa com change no OpenSpec, aprovada antes do código. Tarefa pequena pula a spec.
 - Sempre em branch própria, nunca na `main`. Agente nunca faz merge. Merge na `main` é deploy.
 - Pronto = checagens passando e `STATUS.md` atualizado; o handoff vai na descrição do PR.
-- Detalhes (handoff, rodadas de revisão, modo reserva, worktree): `docs/AI-WORKFLOW.md`.
+- Detalhes (handoff, rodadas de revisão, QA, modo reserva, worktree, hooks): `docs/AI-WORKFLOW.md`.
 
 ## Comandos
 
