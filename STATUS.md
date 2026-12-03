@@ -7,5 +7,5 @@
 - Produção: home em erro. O domínio do projeto Supabase não resolve mais (projeto pausado ou removido). Adiado: o foco é remover o Supabase.
 - Deploy do backend (Cloud Run + Neon) em feat/backend-production-deploy, parado.
 ## Próximo
-1. Revisar o Passo 10: sem Supabase, não há reconciliação.
+1. Revisar o Passo 10: o Supabase está inacessível, então a reconciliação fica pendente até definir a fonte de verdade e confirmar se há backup para comparar.
 2. Separar checks e deploy no deploy.yml.
