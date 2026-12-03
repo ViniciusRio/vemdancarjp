@@ -1,0 +1,3 @@
+# glob do arquivo	regex (ERE)	mensagem
+*.vue	<script( lang="ts")?>	Componentes Vue usam <script setup lang="ts">; Options API é proibido (AGENTS.md).
+src/*	localStorage	Não use localStorage para estado de auth ou da app; use stores Pinia (AGENTS.md). Se o caso for legítimo, combine com Vinícius e ajuste .claude/forbidden-patterns.tsv.
