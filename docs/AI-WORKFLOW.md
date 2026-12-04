@@ -1,4 +1,4 @@
-<!-- Gerado pelo workflow-kit (ai-docs/workflow-kit, versão 1.5.0). Não edite acima do marcador "workflow-kit:local": mude o kit e rode sync.py. A seção "Específico deste repositório", no fim, é deste repositório e o sync a preserva. -->
+<!-- Gerado pelo workflow-kit (ai-docs/workflow-kit, versão 1.6.1). Não edite acima do marcador "workflow-kit:local": mude o kit e rode sync.py. A seção "Específico deste repositório", no fim, é deste repositório e o sync a preserva. -->
 # Fluxo de trabalho com agentes
 
 Como Claude Code, Codex e Antigravity (AGY) trabalham neste repositório: papéis separados, revisão cruzada, QA independente e aprovação humana. Regras, comandos e correções recorrentes ficam no `AGENTS.md`; o estado atual, em `STATUS.md`. O que só vale aqui está em [Específico deste repositório](#específico-deste-repositório).
@@ -26,7 +26,7 @@ Como Claude Code, Codex e Antigravity (AGY) trabalham neste repositório: papéi
 
 ### 2. Implementar
 - O trabalho acontece em branch própria (`feat/...`, `fix/...`, `chore/...`, `docs/...`), criada **antes** da primeira edição, nunca na `main`. No Claude Code, um hook bloqueia edição, `git commit` e `git push` com o repositório na `main` ou com HEAD destacado.
-- O progresso fica no `tasks.md` da change. Faça a menor mudança que satisfaça a tarefa, sem refactors não relacionados.
+- O progresso fica no `tasks.md` da change. Faça a menor mudança que satisfaça a tarefa, sem refactors não relacionados. O plugin [ponytail](#ponytail-plugin-da-máquina) aplica essa regra (sozinho no Claude Code; no AGY, só quando chamado com `/ponytail`): antes de escrever código, procura o que já existe no repositório, na biblioteca padrão, na plataforma e nas dependências instaladas. Ele nunca corta validação, tratamento de erro, segurança nem acessibilidade.
 - Commit, push e PR só com autorização explícita. Aprovar um plano ou spec que nomeia a branch e declara que autoriza essas operações vale só para ela. Nunca autoriza push na `main`, force-push ou merge.
 - **Pronto para o handoff:** lint, compilação e testes rodados pelo próprio implementador (comandos no `AGENTS.md`), e `STATUS.md` atualizado. Falha anterior à mudança é relatada, não escondida nem corrigida sem explicar.
 - O hook `Stop` do Claude Code roda a checagem rápida (`.claude/hooks/verify.sh`) quando o conteúdo da branch (commits desde `origin/main` e mudanças locais) ainda não foi verificado. Ele não substitui a suíte completa antes do handoff, e o CI do PR repete as checagens fora da máquina do agente.
@@ -41,6 +41,7 @@ O implementador abre o PR e escreve o handoff na descrição, com o formato de `
   - **Bloqueante:** volta para o implementador corrigir.
   - **Sugestão:** fica registrada e não bloqueia o merge.
 - **Ciclo:** o Codex revisa, o implementador corrige e devolve, e o Codex revisa de novo, até não restar bloqueante. A rodada seguinte confere cada problema original contra o diff corrigido, não só o código novo.
+- **Receber a revisão:** o implementador segue a skill `receiving-code-review`. Confere cada apontamento no código antes de corrigir, sem concordar por cortesia. Quando discorda, responde no PR com o motivo técnico (`arquivo:linha`, teste ou decisão citada). Um bloqueante contestado continua aberto até o Codex aceitar o motivo na rodada seguinte ou Vinícius decidir. Contestação sem push também dispara a rodada seguinte, com a contestação como foco (`.claude/scripts/codex-review.sh "<contestação>"`), e conta no limite de 5 rodadas. Pedido de Vinícius também é conferido no código; se parecer errado, o implementador avisa antes de aplicar.
 - **Máximo de 5 rodadas.** Se ainda houver bloqueante depois da 5ª, Vinícius decide.
 - O resultado vai como comentário no PR ("Revisão do Codex, rodada N") antes de reportar a Vinícius. Nada de revisão em arquivos do repositório.
 - Sem o Codex disponível (cota ou falha), o subagente `spec-reviewer` do Claude Code faz uma revisão provisória somente leitura. O PR recebe o label `sem-revisao-cruzada` e só vai para a `main` depois de uma rodada do Codex.
@@ -91,7 +92,7 @@ Roda depois do handoff, **no mesmo commit que o Codex revisa**, e pode correr em
 ### 6. Modo reserva (limite do Claude Code)
 - O gatilho é ter **10% da cota restante**. O agente não lê a cota com segurança: ele para quando Vinícius avisa ou quando o Claude Code alerta.
 - Ele para num ponto limpo e escreve o handoff. Faz commit WIP na branch só se tiver autorização de commit para ela; sem autorização, deixa as mudanças na pasta de trabalho e o handoff diz isso.
-- O **AGY assume a implementação** a partir do handoff, de `git diff origin/main...HEAD` e, para o que não foi commitado, de `git status --short` e `git diff`. Segue as mesmas regras do implementador: branch própria, checagens, `STATUS.md` e handoff no PR.
+- O **AGY assume a implementação** a partir do handoff, de `git diff origin/main...HEAD` e, para o que não foi commitado, de `git status --short` e `git diff`. Segue as mesmas regras do implementador: branch própria, checagens, `STATUS.md` e handoff no PR. Começa cada tarefa com `/ponytail`, porque no AGY a regra não fica ativa sozinha.
 - O **Codex continua revisando** normalmente, somente leitura.
 - O AGY não faz o QA do próprio trabalho. PRs desse período recebem o label `sem-qa-independente`; quando o Claude Code voltar, ele executa os cenários de aceite no formato da etapa 4b e cola o resumo no PR. Remove o label quando todos os cenários tiverem passado ou estiverem não testados com motivo aceito por Vinícius. Nada desse período vai para a `main` antes disso.
 - Confira que não há `ANTHROPIC_API_KEY` no ambiente, para não trocar a cobrança da assinatura pela da API.
@@ -139,7 +140,25 @@ Instrução é contexto; hook é a barreira mais forte que temos, mas local e pa
 
 - Quando o repositório tem `.agents/skills/` (que Codex e AGY leem), as skills comuns ficam lá e `.claude/skills/<nome>` é link simbólico para elas. As skills geradas pelo OpenSpec são exceção: o `openspec update` as regrava em cada pasta.
 - `/openspec-archive-change` tem `disable-model-invocation: true`: só Vinícius dispara o arquivamento.
-- Mantenha as skills upstream (`tdd`, `codebase-design`, `diagnosing-bugs`) sem modificações locais. Revise as mudanças antes de aceitar uma atualização.
+- O kit distribui as próprias skills (`skills/` do kit) para `.agents/skills/<nome>`, com o link em `.claude/skills/<nome>`. Hoje: `receiving-code-review`, copiada do [superpowers](https://github.com/obra/superpowers) (MIT, licença junto da skill).
+- Mantenha as skills upstream (`tdd`, `codebase-design`, `diagnosing-bugs`, `receiving-code-review`) sem modificações locais. Revise as mudanças antes de aceitar uma atualização.
+
+### ponytail (plugin da máquina)
+
+O [ponytail](https://github.com/DietrichGebert/ponytail) fica instalado na máquina, não no repositório, e por isso vale em todo projeto. Versão em uso: **v5.3.3**, fixada nos dois agentes. O Codex fica sem ele, porque o papel dele é revisar.
+
+```bash
+claude plugin marketplace add "DietrichGebert/ponytail#v5.3.3"
+claude plugin install ponytail@ponytail
+git clone --depth 1 --branch v5.3.3 https://github.com/DietrichGebert/ponytail.git /tmp/ponytail
+agy plugin install /tmp/ponytail
+```
+
+- **Atualizar** só de propósito, depois de ler o que mudou desde a tag em uso: troque a tag nos dois agentes e neste arquivo (no kit), e suba a `VERSION`. Uma versão nova muda instruções e hooks sem passar pelo diff de nenhum repositório.
+
+- No Claude Code, os hooks ativam o nível `full` em toda sessão. Use `/ponytail lite` quando o corte de escopo atrapalhar e `/ponytail off` para desligar na sessão. No AGY não há hooks: a regra vale só depois de `/ponytail`, e o nível não persiste.
+- `/ponytail-review` é opcional, como autorrevisão antes de abrir o PR. Ele não substitui o Codex, porque é o mesmo modelo revisando o próprio trabalho.
+- Os hooks do plugin precisam do `node` no `PATH`.
 
 ## Quadro de acompanhamento (Kanzo)
 
@@ -190,6 +209,8 @@ A cada alguns ciclos, verifique:
 - O QA do AGY pega o que testes e revisão não pegaram? Se só repete os testes automatizados, ajuste os cenários ou restrinja a etapa.
 - Alguma regra do `AGENTS.md` continua sendo violada? Vira hook.
 - O hook `Stop` está lento demais? Ajuste `.claude/hooks/verify.sh`.
+- O ponytail diminuiu o tamanho dos diffs e as rodadas do Codex? Se cortou algo que a tarefa pedia, use `lite` ou remova o plugin.
+- Os bloqueantes contestados pelo implementador estavam certos? Se o Codex quase sempre tinha razão, a contestação está gastando rodadas.
 - O quadro do Kanzo está valendo o trabalho de mantê-lo, ou só duplica o PR e o `tasks.md`?
 - O `STATUS.md` continua curto? O `AGENTS.md` está crescendo com coisas que o código já mostra?
 - O ruleset da `main` e o check `ci` continuam ativos? `python3 ~/projects/personal/ai-docs/workflow-kit/sync.py --check` acusa divergência do kit?
