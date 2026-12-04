@@ -25,10 +25,10 @@ The project is mid-migration from Supabase to a self-hosted Java + Spring Boot b
 **Backend (in progress — `PLAN.md`)**
 
 - Java 21 + Spring Boot 3 + Gradle
-- PostgreSQL 17 (via Docker, host port `5433`)
+- PostgreSQL 17 (container, host port `5433`)
 - Spring Security + OAuth2 Resource Server (JWT) + Google ID token verification
 - Flyway migrations
-- Docker + Docker Compose
+- Docker Compose, run locally on [Kiri](https://github.com/libracoder/kiri), a lightweight Docker-compatible engine (any Docker engine works)
 
 ## Project structure
 
@@ -90,15 +90,36 @@ npm run format
 
 ## Local setup — backend (WIP)
 
-The backend is scaffolded under `backend/` and runs against PostgreSQL 17 in Docker. See `PLAN.md` for the full step-by-step plan.
+The backend is scaffolded under `backend/` and runs against PostgreSQL 17 in a container. See `PLAN.md` for the full step-by-step plan.
+
+### Container engine: Kiri
+
+Locally, the Postgres container runs on [Kiri](https://github.com/libracoder/kiri) instead of Docker Desktop. Kiri speaks the Docker Engine API, so `docker-compose.yml` is unchanged. It is just faster to start and lighter when idle. Any other Docker engine still works.
+
+On Linux/WSL, install the engine-only package (`kiri-lite_*.deb` from the [releases](https://github.com/libracoder/kiri/releases)) and enable it:
 
 ```sh
-# start Postgres + backend
-docker compose up
+sudo apt install ./kiri-lite_<version>_amd64.deb
+sudo kiri host-access $USER          # enables the kiri service and adds you to the kiri group
+docker context create kiri --docker host=unix:///run/kiri/docker.sock
+```
 
-# or run the backend outside Docker (after the DB is up)
+Then target Kiri explicitly. A plain `docker compose` goes to whatever engine owns `/var/run/docker.sock`, which may be Docker Desktop:
+
+```sh
+# start Postgres (project name must stay "vemdancarjp" to reuse the existing volume)
+kiri compose -p vemdancarjp up -d        # or: docker --context kiri compose -p vemdancarjp up -d
+kiri ps                                   # containers running on Kiri
+
+# run the backend outside the container (after the DB is up)
 ./backend/gradlew bootRun
 ```
+
+Notes:
+
+- The container has `restart: always` and the `kiri` service is enabled at boot, so the DB comes back by itself after a restart.
+- Don't run the same stack on Kiri and Docker Desktop at the same time: both would try to publish host port `5433`.
+- Backend tests use Testcontainers, which talks to `/var/run/docker.sock` (Docker Desktop, if installed). Setting `DOCKER_HOST=unix:///run/kiri/docker.sock` should point them at Kiri instead (not verified yet).
 
 Environment lives in `.env.docker` (Postgres credentials, `GOOGLE_CLIENT_ID`, `JWT_SECRET`).
 
