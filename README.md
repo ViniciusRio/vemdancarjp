@@ -102,7 +102,13 @@ On Linux/WSL, the engine-only package `kiri-lite` is enough if you already have 
 KIRI_VERSION=0.3.0                    # the release you downloaded
 sudo apt install "./kiri-lite_${KIRI_VERSION}_amd64.deb"
 sudo kiri host-access "$USER"         # enables the kiri service and adds you to the kiri group
+```
+
+Group membership only applies to new sessions: log out and back in (on WSL, `wsl --shutdown` from Windows and reopen the terminal), or run `newgrp kiri` in the current shell. Then create the context and check that you can reach the socket:
+
+```sh
 docker context create kiri --docker host=unix:///run/kiri/docker.sock
+docker --context kiri version          # must show a Server section, not "permission denied"
 ```
 
 Then target Kiri explicitly. A plain `docker compose` goes to whatever engine owns `/var/run/docker.sock`, which may be Docker Desktop. Compose needs the three `POSTGRES_*` variables: export them first, using the defaults from `backend/src/main/resources/application.yml` for a fresh local database.
@@ -123,11 +129,24 @@ Notes:
 - `-p vemdancarjp` keeps the volume name (`vemdancarjp_postgres_data`) stable, but only within one engine. Kiri does not see Docker Desktop's volumes: on first use, Kiri starts an empty database. To bring existing data over, dump it from the old engine before starting Kiri on port 5433, then restore it:
 
   ```sh
-  docker --context default exec postgres_db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > vemdancarjp.dump
-  docker --context default stop postgres_db
-  kiri compose -p vemdancarjp up -d
-  kiri exec -i postgres_db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner' < vemdancarjp.dump
+  # 1. dump, and stop here unless it succeeded and the file is a valid archive
+  docker --context default exec postgres_db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > vemdancarjp.dump \
+    && docker --context default exec -i postgres_db pg_restore --list < vemdancarjp.dump > /dev/null \
+    && echo "dump OK"
   ```
+
+  Only after "dump OK", stop the old container (its volume stays as a backup) and restore on Kiri:
+
+  ```sh
+  docker --context default stop postgres_db
+  docker --context default update --restart=no postgres_db     # so it doesn't come back and take port 5433
+  kiri compose -p vemdancarjp up -d
+  until kiri exec postgres_db pg_isready -q; do sleep 1; done
+  kiri exec -i postgres_db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --exit-on-error' < vemdancarjp.dump \
+    && echo "restore OK"
+  ```
+
+  Compare row counts per table on both engines before deleting the old volume.
 
 - The container has `restart: always` and the `kiri` service is enabled at boot, so the DB comes back by itself after a restart.
 - Don't run the same stack on Kiri and Docker Desktop at the same time: both would try to publish host port `5433`.
