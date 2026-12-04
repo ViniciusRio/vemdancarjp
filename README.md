@@ -128,6 +128,8 @@ Notes:
 
 - `-p vemdancarjp` keeps the volume name (`vemdancarjp_postgres_data`) stable, but only within one engine. Kiri does not see Docker Desktop's volumes: on first use, Kiri starts an empty database. To bring existing data over, dump it from the old engine before starting Kiri on port 5433, then restore it:
 
+  First stop everything that writes to the database (the backend's `bootRun`, any test run), and keep it stopped until the switch is done. Otherwise writes made after the dump stay only in the old volume.
+
   ```sh
   # 1. dump, and stop here unless it succeeded and the file is a valid archive
   docker --context default exec postgres_db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > vemdancarjp.dump \
@@ -142,11 +144,19 @@ Notes:
   docker --context default update --restart=no postgres_db     # so it doesn't come back and take port 5433
   kiri compose -p vemdancarjp up -d
   until kiri exec postgres_db pg_isready -q; do sleep 1; done
-  kiri exec -i postgres_db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --exit-on-error' < vemdancarjp.dump \
+  kiri exec -i postgres_db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --single-transaction --exit-on-error' < vemdancarjp.dump \
     && echo "restore OK"
   ```
 
-  Compare row counts per table on both engines before deleting the old volume.
+  `--single-transaction` makes the restore all or nothing. If it fails, the Kiri database stays empty: go back to the old engine and try again later.
+
+  ```sh
+  kiri compose -p vemdancarjp down -v                             # removes only Kiri's new, empty volume
+  docker --context default update --restart=always postgres_db
+  docker --context default start postgres_db
+  ```
+
+  After "restore OK", compare row counts per table on both engines before restarting the backend, and keep the old volume until you trust the new one.
 
 - The container has `restart: always` and the `kiri` service is enabled at boot, so the DB comes back by itself after a restart.
 - Don't run the same stack on Kiri and Docker Desktop at the same time: both would try to publish host port `5433`.
