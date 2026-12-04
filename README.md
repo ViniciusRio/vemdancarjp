@@ -131,9 +131,11 @@ Notes:
   First stop everything that writes to the database (the backend's `bootRun`, any test run), and keep it stopped until the switch is done. Otherwise writes made after the dump stay only in the old volume.
 
   ```sh
-  # 1. dump, and stop here unless it succeeded and the file is a valid archive
-  docker --context default exec postgres_db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > vemdancarjp.dump \
-    && docker --context default exec -i postgres_db pg_restore --list < vemdancarjp.dump > /dev/null \
+  # 1. dump outside the repository (it holds personal data and must never be committed),
+  #    and stop here unless it succeeded and the file is a valid archive
+  DUMP="$HOME/vemdancarjp-$(date +%F).dump"
+  docker --context default exec postgres_db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$DUMP" \
+    && docker --context default exec -i postgres_db pg_restore --list < "$DUMP" > /dev/null \
     && echo "dump OK"
   ```
 
@@ -144,14 +146,16 @@ Notes:
   docker --context default update --restart=no postgres_db     # so it doesn't come back and take port 5433
   kiri compose -p vemdancarjp up -d
   until kiri exec postgres_db pg_isready -q; do sleep 1; done
-  kiri exec -i postgres_db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --single-transaction --exit-on-error' < vemdancarjp.dump \
+  # the target must be empty: if this prints anything but 0, stop and find out what is in Kiri's volume first
+  kiri exec postgres_db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from pg_tables where schemaname = current_schema()"'
+  kiri exec -i postgres_db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --single-transaction --exit-on-error' < "$DUMP" \
     && echo "restore OK"
   ```
 
-  `--single-transaction` makes the restore all or nothing. If it fails, the Kiri database stays empty: go back to the old engine and try again later.
+  `--single-transaction` makes the restore all or nothing: if it fails, the Kiri database stays as it was before (empty, after the check above). Go back to the old engine and try again later. Stopping keeps Kiri's volume; delete it yourself only once you've confirmed it holds nothing you need.
 
   ```sh
-  kiri compose -p vemdancarjp down -v                             # removes only Kiri's new, empty volume
+  kiri compose -p vemdancarjp stop
   docker --context default update --restart=always postgres_db
   docker --context default start postgres_db
   ```
