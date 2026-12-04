@@ -96,18 +96,21 @@ The backend is scaffolded under `backend/` and runs against PostgreSQL 17 in a c
 
 Locally, the Postgres container runs on [Kiri](https://github.com/libracoder/kiri) instead of Docker Desktop. Kiri speaks the Docker Engine API, so `docker-compose.yml` is unchanged. It is just faster to start and lighter when idle. Any other Docker engine still works.
 
-On Linux/WSL, install the engine-only package (`kiri-lite_*.deb` from the [releases](https://github.com/libracoder/kiri/releases)) and enable it:
+On Linux/WSL, the engine-only package `kiri-lite` is enough if you already have the `docker` CLI and the Compose plugin (Docker Desktop or `docker-ce-cli` + `docker-compose-plugin`). Without them, install the full `kiri` package instead, which ships its own CLI. Download the `.deb` from the [releases](https://github.com/libracoder/kiri/releases), then:
 
 ```sh
-sudo apt install ./kiri-lite_<version>_amd64.deb
-sudo kiri host-access $USER          # enables the kiri service and adds you to the kiri group
+KIRI_VERSION=0.3.0                    # the release you downloaded
+sudo apt install "./kiri-lite_${KIRI_VERSION}_amd64.deb"
+sudo kiri host-access "$USER"         # enables the kiri service and adds you to the kiri group
 docker context create kiri --docker host=unix:///run/kiri/docker.sock
 ```
 
-Then target Kiri explicitly. A plain `docker compose` goes to whatever engine owns `/var/run/docker.sock`, which may be Docker Desktop:
+Then target Kiri explicitly. A plain `docker compose` goes to whatever engine owns `/var/run/docker.sock`, which may be Docker Desktop. Compose needs the three `POSTGRES_*` variables: export them first, using the defaults from `backend/src/main/resources/application.yml` for a fresh local database.
 
 ```sh
-# start Postgres (project name must stay "vemdancarjp" to reuse the existing volume)
+export POSTGRES_DB=vemdancarjp POSTGRES_USER=postgres POSTGRES_PASSWORD=postgres
+
+# start Postgres on host port 5433
 kiri compose -p vemdancarjp up -d        # or: docker --context kiri compose -p vemdancarjp up -d
 kiri ps                                   # containers running on Kiri
 
@@ -116,6 +119,15 @@ kiri ps                                   # containers running on Kiri
 ```
 
 Notes:
+
+- `-p vemdancarjp` keeps the volume name (`vemdancarjp_postgres_data`) stable, but only within one engine. Kiri does not see Docker Desktop's volumes: on first use, Kiri starts an empty database. To bring existing data over, dump it from the old engine before starting Kiri on port 5433, then restore it:
+
+  ```sh
+  docker --context default exec postgres_db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > vemdancarjp.dump
+  docker --context default stop postgres_db
+  kiri compose -p vemdancarjp up -d
+  kiri exec -i postgres_db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner' < vemdancarjp.dump
+  ```
 
 - The container has `restart: always` and the `kiri` service is enabled at boot, so the DB comes back by itself after a restart.
 - Don't run the same stack on Kiri and Docker Desktop at the same time: both would try to publish host port `5433`.
