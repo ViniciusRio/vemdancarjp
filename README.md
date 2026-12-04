@@ -146,19 +146,26 @@ Notes:
   docker --context default update --restart=no postgres_db     # so it doesn't come back and take port 5433
   kiri compose -p vemdancarjp up -d
   until kiri exec postgres_db pg_isready -q; do sleep 1; done
-  # the target must be empty: if this prints anything but 0, stop and find out what is in Kiri's volume first
-  kiri exec postgres_db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from pg_tables where schemaname = current_schema()"'
-  kiri exec -i postgres_db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --single-transaction --exit-on-error' < "$DUMP" \
-    && echo "restore OK"
+  # restore only into an empty target; anything else (query error, existing tables) stops here
+  TABLES=$(kiri exec postgres_db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from pg_tables where schemaname = current_schema()"')
+  if [ "$TABLES" = "0" ]; then
+    kiri exec -i postgres_db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --single-transaction --exit-on-error' < "$DUMP" \
+      && echo "restore OK"
+  else
+    echo "target is not empty (or unreachable): '$TABLES' tables. Not restoring; check Kiri's volume first."
+  fi
   ```
 
   `--single-transaction` makes the restore all or nothing: if it fails, the Kiri database stays as it was before (empty, after the check above). Go back to the old engine and try again later. Stopping keeps Kiri's volume; delete it yourself only once you've confirmed it holds nothing you need.
 
   ```sh
+  kiri update --restart=no postgres_db       # so it doesn't come back at boot and take port 5433
   kiri compose -p vemdancarjp stop
   docker --context default update --restart=always postgres_db
   docker --context default start postgres_db
   ```
+
+  When you retry later, turn it back on first with `kiri update --restart=always postgres_db`: `compose up -d` does not recreate a container just because its restart policy was changed by hand.
 
   After "restore OK", compare row counts per table on both engines before restarting the backend, and keep the old volume until you trust the new one.
 
