@@ -22,7 +22,7 @@ jobs:
         with:
           fetch-depth: 0
       # A imagem roda como root com safe.directory=*; com outro --user ela varre 0 bytes sem erro.
-      - name: Gitleaks (histórico inteiro; bloqueia)
+      - name: Gitleaks (histórico inteiro; falha o check)
         run: docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.28.0 git /repo --no-banner --redact -v
 
   dependencies:
@@ -41,6 +41,8 @@ jobs:
             0) echo "OSV-Scanner: nenhuma vulnerabilidade conhecida." >> "$GITHUB_STEP_SUMMARY" ;;
             1) echo "::warning::OSV-Scanner achou vulnerabilidades em dependências (veja o resumo do job)."
                { echo '## OSV-Scanner'; echo '```'; tail -n 80 osv.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY" ;;
-            128) echo "OSV-Scanner: nenhum lockfile no repositório (Gradle sem dependency locking não é coberto)." >> "$GITHUB_STEP_SUMMARY" ;;
+            # 128 = nenhum pacote encontrado: falta de lockfile (Gradle sem dependency locking) ou extração que falhou.
+            128) echo "::warning::OSV-Scanner não examinou nenhuma dependência (veja o resumo do job)."
+                 { echo '## OSV-Scanner: nenhum pacote examinado'; echo 'Sem lockfile suportado, ou a extração falhou. Saída:'; echo '```'; tail -n 40 osv.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY" ;;
             *) cat osv.txt; exit "$code" ;;
           esac

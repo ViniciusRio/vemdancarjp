@@ -86,7 +86,7 @@ Roda depois do handoff, **no mesmo commit que o Codex revisa**, e pode correr em
 
 ### 5. Aprovar
 - Só Vinícius faz merge. Nenhum agente faz merge, por nenhum meio. O `gh` usa a conta dele e o GitHub não permite aprovar o próprio PR, então **o merge é a aprovação**.
-- A `main` tem ruleset exigindo PR (0 aprovações), sem force-push e sem exclusão, e o check `ci` passando. O workflow `security` do kit (Gitleaks, que bloqueia, e OSV-Scanner, que só informa) roda em todo PR; para exigi-lo no merge, inclua o check `secrets` no ruleset. Confira com `gh api repos/ViniciusRio/vemdancarjp/rules/branches/main`. O `deny` de `.claude/settings.json` e os hooks são proteções locais e contornáveis; instrução no `AGENTS.md` é só contexto.
+- A `main` tem ruleset exigindo PR (0 aprovações), sem force-push e sem exclusão, e o check `ci` passando. O workflow `security` do kit roda em todo PR: o Gitleaks falha o check `secrets` quando acha um secret, e o OSV-Scanner só informa no resumo do job, inclusive quando não examinou nenhuma dependência. O `secrets` só impede o merge se estiver no ruleset; confira antes de contar com ele. Confira com `gh api repos/ViniciusRio/vemdancarjp/rules/branches/main`. O `deny` de `.claude/settings.json` e os hooks são proteções locais e contornáveis; instrução no `AGENTS.md` é só contexto.
 - Planejamento, testes, QA, revisão no aparelho, aprovação humana e fechamento documental são fases distintas. Registre cada uma só depois de acontecer.
 
 ### 6. Modo reserva (limite do Claude Code)
