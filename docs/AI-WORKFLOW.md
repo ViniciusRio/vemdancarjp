@@ -1,4 +1,4 @@
-<!-- Gerado pelo workflow-kit (ai-docs/workflow-kit, versão 1.7.0). Não edite acima do marcador "workflow-kit:local": mude o kit e rode sync.py. A seção "Específico deste repositório", no fim, é deste repositório e o sync a preserva. -->
+<!-- Gerado pelo workflow-kit (ai-docs/workflow-kit, versão 1.7.1). Não edite acima do marcador "workflow-kit:local": mude o kit e rode sync.py. A seção "Específico deste repositório", no fim, é deste repositório e o sync a preserva. -->
 # Fluxo de trabalho com agentes
 
 Como Claude Code, Codex e Antigravity (AGY) trabalham neste repositório: papéis separados, revisão cruzada, QA independente e aprovação humana. Regras, comandos e correções recorrentes ficam no `AGENTS.md`; o estado atual, em `STATUS.md`. O que só vale aqui está em [Específico deste repositório](#específico-deste-repositório).
@@ -32,7 +32,7 @@ Como Claude Code, Codex e Antigravity (AGY) trabalham neste repositório: papéi
 - O hook `Stop` do Claude Code roda a checagem rápida (`.claude/hooks/verify.sh`) quando o conteúdo da branch (commits desde `origin/main` e mudanças locais) ainda não foi verificado. Ele não substitui a suíte completa antes do handoff, e o CI do PR repete as checagens fora da máquina do agente.
 
 ### 3. Handoff
-O implementador abre o PR e escreve o handoff na descrição, com o formato de `.github/pull_request_template.md`. Em "Arquivos alterados" e "Decisões", ligue código a conceito com `arquivo:linha`. Quando a etapa 4b se aplicar, liste os cenários de aceite que o QA deve validar, tirados dos critérios da spec, com dados de teste e o ambiente indicado. Se não se aplicar, escreva o motivo.
+O implementador abre o PR e escreve o handoff na descrição, com o formato de `.github/pull_request_template.md`. Em "Arquivos alterados" e "Decisões", ligue código a conceito com `arquivo:linha`. Quando a etapa 4b se aplicar, liste os cenários de aceite que o QA deve validar, tirados dos critérios da spec, com dados de teste e o ambiente indicado. Se não se aplicar, escreva o motivo. Em "O que ficou de fora", diga o que não foi feito ou testado, mesmo que seja "nada".
 
 ### 4. Revisar (Codex)
 - O implementador dispara a revisão logo depois de abrir o PR (de spec, código ou documentação, inclusive de branch antiga reaberta) e depois de cada push de correção, sem esperar pedido. Vinícius autorizou esse disparo; ele não autoriza merge. No Claude Code, um hook lembra disso depois de `gh pr create` e de `git push`.
@@ -86,7 +86,7 @@ Roda depois do handoff, **no mesmo commit que o Codex revisa**, e pode correr em
 
 ### 5. Aprovar
 - Só Vinícius faz merge. Nenhum agente faz merge, por nenhum meio. O `gh` usa a conta dele e o GitHub não permite aprovar o próprio PR, então **o merge é a aprovação**.
-- A `main` tem ruleset exigindo PR (0 aprovações), sem force-push e sem exclusão, e o check `ci` passando. O workflow `security` do kit roda em todo PR: o Gitleaks falha o check `secrets` quando acha um secret, e o OSV-Scanner só informa no resumo do job, inclusive quando não examinou nenhuma dependência. O `secrets` só impede o merge se estiver no ruleset; confira antes de contar com ele. Confira com `gh api repos/ViniciusRio/vemdancarjp/rules/branches/main`. O `deny` de `.claude/settings.json` e os hooks são proteções locais e contornáveis; instrução no `AGENTS.md` é só contexto.
+- A `main` tem ruleset exigindo PR (0 aprovações), sem force-push e sem exclusão, e os checks `ci` e `secrets` passando. O `secrets` vem do workflow `security` do kit, em que o Gitleaks varre o histórico inteiro e falha quando acha um secret; no mesmo workflow, o OSV-Scanner só informa no resumo do job, inclusive quando não examinou nenhuma dependência. Confira com `gh api repos/ViniciusRio/vemdancarjp/rules/branches/main`. O `deny` de `.claude/settings.json` e os hooks são proteções locais e contornáveis; instrução no `AGENTS.md` é só contexto.
 - Planejamento, testes, QA, revisão no aparelho, aprovação humana e fechamento documental são fases distintas. Registre cada uma só depois de acontecer.
 
 ### 6. Modo reserva (limite do Claude Code)
@@ -213,7 +213,7 @@ A cada alguns ciclos, verifique:
 - Os bloqueantes contestados pelo implementador estavam certos? Se o Codex quase sempre tinha razão, a contestação está gastando rodadas.
 - O quadro do Kanzo está valendo o trabalho de mantê-lo, ou só duplica o PR e o `tasks.md`?
 - O `STATUS.md` continua curto? O `AGENTS.md` está crescendo com coisas que o código já mostra?
-- O ruleset da `main` e o check `ci` continuam ativos? `python3 ~/projects/personal/ai-docs/workflow-kit/sync.py --check` acusa divergência do kit?
+- O ruleset da `main` continua ativo, exigindo `ci` e `secrets`? `python3 ~/projects/personal/ai-docs/workflow-kit/sync.py --check` acusa divergência do kit?
 
 <!-- workflow-kit:local -->
 
