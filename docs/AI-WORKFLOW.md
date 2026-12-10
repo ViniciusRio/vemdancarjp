@@ -1,4 +1,4 @@
-<!-- Gerado pelo workflow-kit (ai-docs/workflow-kit, versão 1.6.1). Não edite acima do marcador "workflow-kit:local": mude o kit e rode sync.py. A seção "Específico deste repositório", no fim, é deste repositório e o sync a preserva. -->
+<!-- Gerado pelo workflow-kit (ai-docs/workflow-kit, versão 1.7.0). Não edite acima do marcador "workflow-kit:local": mude o kit e rode sync.py. A seção "Específico deste repositório", no fim, é deste repositório e o sync a preserva. -->
 # Fluxo de trabalho com agentes
 
 Como Claude Code, Codex e Antigravity (AGY) trabalham neste repositório: papéis separados, revisão cruzada, QA independente e aprovação humana. Regras, comandos e correções recorrentes ficam no `AGENTS.md`; o estado atual, em `STATUS.md`. O que só vale aqui está em [Específico deste repositório](#específico-deste-repositório).
@@ -86,7 +86,7 @@ Roda depois do handoff, **no mesmo commit que o Codex revisa**, e pode correr em
 
 ### 5. Aprovar
 - Só Vinícius faz merge. Nenhum agente faz merge, por nenhum meio. O `gh` usa a conta dele e o GitHub não permite aprovar o próprio PR, então **o merge é a aprovação**.
-- A `main` tem ruleset exigindo PR (0 aprovações), sem force-push e sem exclusão, e o check `ci` passando. Confira com `gh api repos/ViniciusRio/vemdancarjp/rules/branches/main`. O `deny` de `.claude/settings.json` e os hooks são proteções locais e contornáveis; instrução no `AGENTS.md` é só contexto.
+- A `main` tem ruleset exigindo PR (0 aprovações), sem force-push e sem exclusão, e o check `ci` passando. O workflow `security` do kit (Gitleaks, que bloqueia, e OSV-Scanner, que só informa) roda em todo PR; para exigi-lo no merge, inclua o check `secrets` no ruleset. Confira com `gh api repos/ViniciusRio/vemdancarjp/rules/branches/main`. O `deny` de `.claude/settings.json` e os hooks são proteções locais e contornáveis; instrução no `AGENTS.md` é só contexto.
 - Planejamento, testes, QA, revisão no aparelho, aprovação humana e fechamento documental são fases distintas. Registre cada uma só depois de acontecer.
 
 ### 6. Modo reserva (limite do Claude Code)
@@ -120,7 +120,7 @@ No fluxo sequencial, o revisor somente leitura pode revisar o commit sem worktre
 | Descrição e comentários do PR | Handoff, revisão e QA de aceite |
 | Quadro do Kanzo (`~/kanzo`, fora do repositório) | Visão do backlog e do andamento; só acompanha |
 | `.claude/` e `.agents/skills/` | Hooks, subagentes, script de revisão e skills (ver "Automação") |
-| `ai-docs/workflow-kit` (fora do repositório) | Fonte deste arquivo, dos hooks, dos subagentes e do script de revisão. Mude lá e rode `sync.py` |
+| `ai-docs/workflow-kit` (fora do repositório) | Fonte deste arquivo, dos hooks, dos subagentes, do script de revisão e de `.github/workflows/security.yml`. Mude lá e rode `sync.py` |
 
 Quando um agente repetir um erro já corrigido, acrescente-o às correções recorrentes do `AGENTS.md`. Deixe de fora o que o agente consegue ler no código. Se a mesma regra continuar sendo violada, ela vira hook (ver abaixo).
 

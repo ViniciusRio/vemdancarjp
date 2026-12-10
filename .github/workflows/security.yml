@@ -1,0 +1,46 @@
+# Gerado pelo workflow-kit: não edite aqui. Mude ai-docs/workflow-kit/ci/security.yml e rode sync.py.
+name: security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # A imagem roda como root com safe.directory=*; com outro --user ela varre 0 bytes sem erro.
+      - name: Gitleaks (histórico inteiro; bloqueia)
+        run: docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.28.0 git /repo --no-banner --redact -v
+
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      # shortcut: só informa (vulnerabilidades já existentes quebrariam todo PR); passe a bloquear quando o repositório zerar a lista.
+      - name: OSV-Scanner (informativo)
+        run: |
+          set +e
+          docker run --rm -v "$PWD:/repo:ro" ghcr.io/google/osv-scanner:v2.2.2 scan source -r /repo > osv.txt 2>&1
+          code=$?
+          set -e
+          case $code in
+            0) echo "OSV-Scanner: nenhuma vulnerabilidade conhecida." >> "$GITHUB_STEP_SUMMARY" ;;
+            1) echo "::warning::OSV-Scanner achou vulnerabilidades em dependências (veja o resumo do job)."
+               { echo '## OSV-Scanner'; echo '```'; tail -n 80 osv.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY" ;;
+            128) echo "OSV-Scanner: nenhum lockfile no repositório (Gradle sem dependency locking não é coberto)." >> "$GITHUB_STEP_SUMMARY" ;;
+            *) cat osv.txt; exit "$code" ;;
+          esac
